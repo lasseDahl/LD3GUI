@@ -501,6 +501,11 @@ class RecoverBoard(SimBoard):
         self.dead = False; self.resets += 1
 
 
+def _as_boot(img):
+    img = bytearray(img); img[1] = 1
+    return F.finalize_header(img)
+
+
 def _img512():
     img = bytearray(make_mcu_image())
     img[84:88] = (512).to_bytes(4, "big")
@@ -510,6 +515,41 @@ def _img512():
 
 
 class T3(unittest.TestCase):
+    def test_write_file_id_changes_only_id_and_validates(self):
+        board = RecoverBoard(hang_at=[])
+        link = link_for(board); link.timeout = 0.05
+        raw = bytearray(_img512())
+        raw[16:32] = b"R7682076LPCboot\x00"
+        img = _as_boot(raw)
+        u = F.McuUpdater(link, log=lambda s: None)
+        board.mode = 1                       # RUN kjører: riktig modus for et BOOT-bilde
+        u.erase_image(img); u.program_image(img)
+        board.erased.clear(); board.cmds.clear()
+        u.write_file_id_and_validate(img, "OLDBOOTID")
+        base = 0x8000
+        self.assertEqual(bytes(board.flash[base + 16:base + 32]), b"OLDBOOTID".ljust(16, b"\0"))
+        self.assertEqual(bytes(board.flash[base:base + 16]), bytes(img[:16]))                 # resten av headeren
+        self.assertEqual(bytes(board.flash[base + 32:base + 512]), bytes(img[32:512]))
+        self.assertEqual(bytes(board.flash[base + 512:base + len(img)]), bytes(img[512:]))    # koden urørt
+        self.assertEqual([n for n, _ in board.erased], [base // 512])                         # bare header-sektoren
+        self.assertTrue(board.validated)
+
+    def test_file_id_input_is_checked(self):
+        for bad in ("", "A" * 16, "has space", "ÆØÅ", "tab\t"):
+            with self.assertRaises(F.FirmwareError):
+                F.McuUpdater.check_file_id(bad)
+        self.assertEqual(F.McuUpdater.check_file_id("R7682076LPCboot"), b"R7682076LPCboot")
+
+    def test_write_file_id_refuses_wrong_mode(self):
+        board = RecoverBoard(hang_at=[])
+        link = link_for(board); link.timeout = 0.05
+        img = _as_boot(_img512())
+        board.mode = 0                       # Boot kjører, men et BOOT-bilde krever Run
+        u = F.McuUpdater(link, log=lambda s: None)
+        with self.assertRaises(F.FirmwareError):
+            u.write_file_id_and_validate(img, "X")
+        self.assertFalse(board.validated)
+
     def test_skip_range_leaves_marker_erased_and_splits_command(self):
         board = RecoverBoard(hang_at=[])
         link = link_for(board); link.timeout = 0.05

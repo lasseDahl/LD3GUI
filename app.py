@@ -233,6 +233,11 @@ class App(tk.Tk):
         ttk.Button(r, text="Les kortets versjoner", command=self.mcu_versions).pack(side="left", padx=4)
         self.mcu_mode_lbl = ttk.Label(r, text="modus: –"); self.mcu_mode_lbl.pack(side="left", padx=10)
         r = ttk.Frame(m); r.pack(fill="x", pady=2)
+        ttk.Label(r, text="Ny FileID (1–15 tegn):").pack(side="left")
+        self.mcu_newid = ttk.Entry(r, width=20); self.mcu_newid.pack(side="left", padx=4)
+        ttk.Button(r, text="Skriv ID og valider", command=self.mcu_write_id).pack(side="left", padx=4)
+        ttk.Label(r, text="(skriver bare header-siden; for kort der RUN forventer en annen BOOT-ID)").pack(side="left", padx=6)
+        r = ttk.Frame(m); r.pack(fill="x", pady=2)
         for text, cmd in (("Slett", self.mcu_erase), ("Programmer", self.mcu_program),
                           ("Verifiser", self.mcu_verify_btn), ("CRC + valider", self.mcu_crc)):
             ttk.Button(r, text=text, command=cmd).pack(side="left", padx=2)
@@ -433,6 +438,23 @@ class App(tk.Tk):
             if fv:
                 log(f"Filen:  {ft} {fv}")
         self.fw_job(fn, gated=False)
+
+    def mcu_write_id(self):
+        img = self._mcu_ready()
+        if img is None:
+            return
+        new_id = self.mcu_newid.get().strip()
+        try:
+            F.McuUpdater.check_file_id(new_id)
+        except F.FirmwareError as e:
+            messagebox.showerror("Ugyldig FileID", str(e)); return
+        cur = self.mcu_hdr.file_id
+        self.fw_job(lambda l, p, c: self._mcu(l, p, c).write_file_id_and_validate(img, new_id),
+                    confirm=(f"Skrive header-siden på nytt med FileID «{new_id}» (filen har «{cur}») og kjøre CRC + "
+                             "validering?\n\nKoden røres ikke. Bruk bare en ID du vet at den kjørende RUN-en "
+                             "forventer (BOOT_FILE_ID i dens kildekode). Etter at RUN er oppdatert bør BOOT "
+                             "skrives på nytt med den opprinnelige filen.\n\nIkke koble fra USB eller slå av "
+                             "strømmen underveis."))
 
     def mcu_ident(self):
         want = self.mcu_hdr.module_id if self.mcu_hdr else None

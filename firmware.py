@@ -490,6 +490,49 @@ class McuUpdater(_Base):
             self.log("Verifisert uten feil")
         return errors
 
+    @staticmethod
+    def check_file_id(new_id: str) -> bytes:
+        data = new_id.encode("ascii", "strict") if new_id.isascii() else b""
+        if not 1 <= len(data) <= 15 or any(b < 0x21 or b > 0x7E for b in data):
+            raise FirmwareError("FileID må være 1–15 synlige ASCII-tegn uten mellomrom")
+        return data
+
+    def write_file_id_and_validate(self, img, new_id: str):
+        """Skriver KUN header-siden på nytt med en annen FileID (byte 16–31), og kjører så CRC + validering.
+
+        Koden (fra code address og utover) røres ikke, og CRC/sjekksum i headeren gjelder bare koden, så de er
+        uendret. Brukes når kortets kjørende RUN forventer en annen BOOT_FILE_ID enn den filen har.
+        """
+        h = self._header(img)
+        id_bytes = self.check_file_id(new_id)
+        want_mode = 0 if h.image_type == 0 else 1
+        if self.get_mode() != want_mode:
+            raise FirmwareError(f"kortet står i feil modus for dette bildet (trenger {MODE_NAMES[want_mode]}); "
+                                "bytt modus først")
+        ss = h.sector_size if h.sector_size not in (0, 0xFFFFFFFF) else 512
+        if h.header_address % 512 or h.header_address % ss:
+            raise FirmwareError("headeradressen er ikke på sektorgrense")
+        ext = h.extension == 2
+        page = bytearray(img[:512])
+        old = bytes(page[16:32]).split(b"\x00")[0].decode("ascii", "replace")
+        page[16:32] = id_bytes.ljust(16, b"\x00")
+        patched = bytearray(img)
+        patched[:512] = page
+        self.log(f"Skriver header-siden på nytt: FileID {old!r} → {new_id!r}")
+        self.select(self._sel_for(h))
+        try:
+            self.erase_sector(h.header_address // ss, ext)
+            self.program_flash(h.header_address, bytes(page), ext)
+            back = self.read_flash(h.header_address, 512, ext)
+        finally:
+            self._deselect()
+        bad = [i for i in range(512) if back[i] != page[i] and not 112 <= i <= 256]
+        if bad:
+            raise FirmwareError(f"header-siden stemmer ikke etter skriving (første avvik i byte {bad[0]})")
+        self.log("Header-siden er skrevet og verifisert")
+        self.check_crc_and_validate(bytes(patched))
+        return bytes(patched)
+
     def _dump_marker(self, h: McuHeader, img):
         """Skriver ut byte 192–239 fra kortet og filen (området der gyldighetsmarkøren ligger)."""
         try:
