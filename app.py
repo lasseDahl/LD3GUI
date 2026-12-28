@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import firmware as F
+from .config_tab import ConfigTab
 
 from .protocol import BoardLink, ProtocolError
 from .regmap import (MODULES, RegisterMap, decode_value, encode_value, scale_for)
@@ -114,6 +115,8 @@ class App(tk.Tk):
         self._tab_status()
         self._tab_regs()
         self._tab_firmware()
+        self.cfgtab = ConfigTab(self.nb, self)
+        self.nb.add(self.cfgtab, text="Konfigurasjon")
         self._tab_log()
         self.sb = ttk.Label(self, text="Ikke tilkoblet", relief="sunken", anchor="w")
         self.sb.pack(fill="x")
@@ -609,6 +612,7 @@ class App(tk.Tk):
                                    "halvferdig kort.")
             return
         if self.link:
+            self.cfgtab.reset()
             self.link.close(); self.link = None
             self.btn_conn.config(text="Koble til"); self.status("Frakoblet"); return
         try:
@@ -626,6 +630,7 @@ class App(tk.Tk):
         self.run(link.module_pn, self._got_module)
 
     def _got_module(self, pn):
+        self.cfgtab.reset()
         if pn in MODULES:
             self.regmap = RegisterMap(pn)
             self.status(f"Tilkoblet. Modul {pn}")

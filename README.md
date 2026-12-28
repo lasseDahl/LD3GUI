@@ -38,3 +38,9 @@ Installer reglene (både USB-tilgang og ModemManager-unntak) med:
     EOF
 
 Kjør `sudo udevadm control --reload && sudo udevadm trigger`, og koble kortet fra og til.
+
+## Konfigurasjon-fanen
+* **Feil/varsel (EW):** alle 58 EW-poster (Function, Enable-bitmaske, fire terskler) med målt verdi og aktive flagg.
+  Skriver hele blokker som originalen, men bare med de endrede postene byttet ut, og leser tilbake for å verifisere.
+* **Kanalkonfigurasjon:** alle felt i «Configuration» per kanal (grenseverdier er merket ▲), generert fra registerkartet.
+* Sikkerhetskopi av verdiene før hver skriving lagres i ~/.kluizdriver/backup.
